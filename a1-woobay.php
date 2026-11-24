@@ -4,7 +4,7 @@
  * Plugin Name:       A1 Marketplace Sync with eBay for WooCommerce
  * Plugin URI:        https://a1plugins.com/a1-ebay-integration-for-woocommerce/
  * Description:       Connects WooCommerce to eBay via eBay REST APIs.
- * Version:           1.2.9
+ * Version:           1.3.2
  * Requires at least: 6.0
  * Requires PHP:      8.2
  * Requires Plugins:  woocommerce
@@ -56,7 +56,7 @@ if ( !function_exists( 'aw_fs' ) ) {
 if ( !defined( 'ABSPATH' ) ) {
     exit;
 }
-define( 'A1WOOBAY_VERSION', '1.2.9' );
+define( 'A1WOOBAY_VERSION', '1.3.2' );
 define( 'A1WOOBAY_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'A1WOOBAY_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'A1WOOBAY_PLUGIN_FILE', __FILE__ );
@@ -92,6 +92,8 @@ class A1WooBay_Bridge {
         require_once A1WOOBAY_PLUGIN_DIR . 'includes/class-a1woobay-api.php';
         require_once A1WOOBAY_PLUGIN_DIR . 'includes/class-a1woobay-profiles.php';
         require_once A1WOOBAY_PLUGIN_DIR . 'includes/class-a1woobay-product-meta.php';
+        require_once A1WOOBAY_PLUGIN_DIR . 'includes/class-a1woobay-listing-builder.php';
+        require_once A1WOOBAY_PLUGIN_DIR . 'includes/class-a1woobay-variations.php';
         require_once A1WOOBAY_PLUGIN_DIR . 'admin/class-a1woobay-admin.php';
         require_once A1WOOBAY_PLUGIN_DIR . 'admin/class-a1woobay-ajax.php';
         require_once A1WOOBAY_PLUGIN_DIR . 'includes/class-a1woobay-sync.php';
@@ -105,6 +107,7 @@ class A1WooBay_Bridge {
         A1WooBay_Profiles::get_instance();
         A1WooBay_Sync::get_instance();
         A1WooBay_Compliance::get_instance();
+        A1WooBay_Variations::init();
         if ( is_admin() ) {
             A1WooBay_Admin::get_instance();
             A1WooBay_Product_Meta::get_instance();

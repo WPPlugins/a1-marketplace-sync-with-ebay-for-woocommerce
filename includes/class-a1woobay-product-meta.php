@@ -398,6 +398,24 @@ class A1WooBay_Product_Meta {
         ?>"><?php 
         esc_html_e( 'Manage profiles', 'a1-marketplace-sync-with-ebay-for-woocommerce' );
         ?></a></span>
+						<?php 
+        $a1wb_product_obj = wc_get_product( $post->ID );
+        if ( $a1wb_product_obj && $a1wb_product_obj->is_type( 'variable' ) ) {
+            $a1wb_vm = ( $profile_id ? A1WooBay_Profiles::get_meta( (int) $profile_id ) : array() );
+            ?>
+						<p class="a1wb-note" style="margin-top:6px;">
+							<?php 
+            if ( 'variations' === ($a1wb_vm['variations'] ?? 'single') ) {
+                /* translators: %d: number of enabled variations */
+                printf( esc_html__( 'Variable product: this will be listed as one eBay listing with %d variations (one choice per variation). Each variation needs a price and a unique set of options.', 'a1-marketplace-sync-with-ebay-for-woocommerce' ), count( A1WooBay_Variations::enabled_variations( $a1wb_product_obj ) ) );
+            } else {
+                esc_html_e( 'Variable product: the selected profile lists single items. Set the profile\'s Variation Mode to "List as item with variations" to list this product with its variations.', 'a1-marketplace-sync-with-ebay-for-woocommerce' );
+            }
+            ?>
+						</p>
+						<?php 
+        }
+        ?>
 				</div>
 
 				<div class="a1wb-field">

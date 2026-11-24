@@ -182,144 +182,66 @@ class A1WooBay_Ajax {
                 'message' => $loc->get_error_message(),
             ) );
         }
-        $sku = ( $product->get_sku() ?: 'a1wb-' . $product_id );
-        $image_urls = array();
-        // Build aspects from profile item specifics
-        $aspects = array();
-        foreach ( $m['item_specifics'] ?? array() as $spec ) {
-            if ( empty( $spec['name'] ) ) {
-                continue;
+        // Variable products are listed as one eBay listing with variations.
+        if ( $product->is_type( 'variable' ) ) {
+            if ( !A1WooBay_Variations::applies( $product, $m ) ) {
+                wp_send_json_error( array(
+                    'message' => 'This is a variable product, but its eBay profile lists single items. Edit the profile and set Variation Mode to "List as item with variations".',
+                ) );
             }
-            if ( 'attribute' === ($spec['source'] ?? 'custom') ) {
-                $val = $product->get_attribute( $spec['value'] ?? '' );
-                if ( $val ) {
-                    $aspects[$spec['name']] = array($val);
-                }
-            } else {
-                if ( !empty( $spec['value'] ) ) {
-                    $aspects[$spec['name']] = array($spec['value']);
-                }
+            $result = A1WooBay_Variations::verify(
+                $product,
+                $m,
+                (string) $effective_cat_id,
+                (string) $effective_condition,
+                (int) $template_id
+            );
+            if ( !$result['success'] ) {
+                wp_send_json_error( array(
+                    'message' => $result['message'],
+                ) );
             }
-        }
-        // Per-product identifiers: Brand and MPN override/supplement profile aspects
-        $prod_brand = A1WooBay_Product_Meta::get_brand( $product_id );
-        $prod_mpn = A1WooBay_Product_Meta::get_mpn( $product_id );
-        $prod_upc = A1WooBay_Product_Meta::get_upc( $product_id );
-        if ( $prod_brand ) {
-            $aspects['Brand'] = array($prod_brand);
-        } elseif ( !isset( $aspects['Brand'] ) ) {
-            $aspects['Brand'] = array('Unbranded');
-        }
-        if ( $prod_mpn ) {
-            $aspects['MPN'] = array($prod_mpn);
-        }
-        // Per-product item specifics: merge on top of profile (product wins on conflict)
-        $prod_specifics = A1WooBay_Product_Meta::get_item_specifics( $product_id );
-        foreach ( $prod_specifics as $pspec ) {
-            if ( empty( $pspec['name'] ) ) {
-                continue;
+            $group_key = $result['group_key'];
+            if ( A1WooBay_Product_Meta::get_ebay_item_id( $product_id ) ) {
+                A1WooBay_Product_Meta::set_listing_active( $product_id );
+                wp_send_json_success( array(
+                    'message'  => sprintf( 'Verified %d variations! Use Revise to push changes to eBay.', $result['variants'] ),
+                    'offer_id' => $group_key,
+                ) );
             }
-            if ( 'attribute' === ($pspec['source'] ?? 'custom') ) {
-                $val = $product->get_attribute( $pspec['value'] ?? '' );
-                if ( $val ) {
-                    $aspects[$pspec['name']] = array($val);
-                }
-            } elseif ( !empty( $pspec['value'] ) ) {
-                $aspects[$pspec['name']] = array($pspec['value']);
-            }
+            A1WooBay_Product_Meta::set_listing_verified( $product_id );
+            wp_send_json_success( array(
+                'message'  => sprintf( 'Verified %d variations! Ready to publish.', $result['variants'] ),
+                'offer_id' => $group_key,
+            ) );
         }
-        // Resolve listing title: per-product custom title > product name (both truncated to 80)
-        $custom_title = A1WooBay_Product_Meta::get_custom_title( $product_id );
-        $ebay_title = ( $custom_title ? self::truncate_ebay_title( $custom_title ) : self::truncate_ebay_title( $product->get_name() ) );
-        // Resolve condition description: per-product overrides profile
-        $prod_cond_desc = A1WooBay_Product_Meta::get_condition_desc( $product_id );
-        $effective_cond_desc = ( $prod_cond_desc ?: $m['condition_desc'] ?? '' );
-        $inventory_item = array(
-            'availability'         => array(
-                'shipToLocationAvailability' => array(
-                    'quantity' => max( 1, ( (int) $product->get_stock_quantity() ?: 1 ) ),
-                ),
-            ),
-            'condition'            => $effective_condition,
-            'conditionDescription' => $effective_cond_desc,
-            'product'              => array(
-                'title'     => $ebay_title,
-                'imageUrls' => $image_urls,
-                'aspects'   => $aspects,
-            ),
+        // Build the inventory item + offer payloads (shared with do_revise()).
+        $payload = A1WooBay_Listing_Builder::build(
+            $product,
+            $m,
+            (string) $effective_cat_id,
+            (string) $effective_condition,
+            (int) $template_id
         );
-        // Add UPC if set (eBay uses GTINs for catalog matching)
-        if ( $prod_upc ) {
-            $inventory_item['product']['upc'] = array($prod_upc);
+        if ( $payload['quantity'] < 1 ) {
+            wp_send_json_error( array(
+                'message' => 'This product has no stock available (quantity 0 or marked out of stock). eBay needs a quantity of at least 1 to publish.',
+            ) );
         }
-        $weight = (float) $product->get_weight();
-        if ( $weight > 0 ) {
-            $wc_weight_unit = get_option( 'woocommerce_weight_unit', 'lbs' );
-            $ebay_weight_unit_map = array(
-                'lbs' => 'POUND',
-                'oz'  => 'OUNCE',
-                'kg'  => 'KILOGRAM',
-                'g'   => 'GRAM',
-            );
-            $ebay_weight_unit = $ebay_weight_unit_map[$wc_weight_unit] ?? 'POUND';
-            $inventory_item['packageWeightAndSize'] = array(
-                'weight' => array(
-                    'value' => $weight,
-                    'unit'  => $ebay_weight_unit,
-                ),
-            );
+        if ( $payload['price'] <= 0 ) {
+            wp_send_json_error( array(
+                'message' => 'Product price is 0. Set a price before listing on eBay.',
+            ) );
         }
-        $item_result = $api->create_or_update_inventory_item( $sku, $inventory_item );
+        $sku = $payload['sku'];
+        $item_result = $api->create_or_update_inventory_item( $sku, $payload['inventory_item'] );
         if ( is_wp_error( $item_result ) ) {
             A1WooBay_Product_Meta::set_listing_error( $product_id, $item_result->get_error_message() );
             wp_send_json_error( array(
                 'message' => 'Inventory item error: ' . $item_result->get_error_message(),
             ) );
         }
-        // Description Templates are a Pro-only feature (WordPress.org
-        // Guideline 5) - physically absent from the free/wp.org build.
-        $description = '';
-        if ( !$description ) {
-            $description = '<p>' . wp_kses_post( ( $product->get_description() ?: $product->get_short_description() ) ) . '</p>';
-        }
-        $price = $this->calculate_price( $product, $m );
-        if ( $price <= 0 ) {
-            wp_send_json_error( array(
-                'message' => 'Product price is 0. Set a price before listing on eBay.',
-            ) );
-        }
-        $offer_data = array(
-            'sku'                 => $sku,
-            'marketplaceId'       => A1WooBay_API::MARKETPLACE,
-            'format'              => 'FIXED_PRICE',
-            'availableQuantity'   => max( 1, ( (int) $product->get_stock_quantity() ?: 1 ) ),
-            'categoryId'          => $effective_cat_id,
-            'listingDescription'  => $description,
-            'listingDuration'     => ( get_post_meta( $product->get_id(), '_a1wb_prod_duration', true ) ?: (( $m['duration'] ?: 'GTC' )) ),
-            'listingPolicies'     => array(
-                'fulfillmentPolicyId' => $m['policy_ship'],
-                'returnPolicyId'      => $m['policy_return'],
-            ),
-            'pricingSummary'      => array(
-                'price' => array(
-                    'currency' => ( $m['currency'] ?: 'USD' ),
-                    'value'    => number_format(
-                        $price,
-                        2,
-                        '.',
-                        ''
-                    ),
-                ),
-            ),
-            'merchantLocationKey' => A1WooBay_API::LOCATION_KEY,
-        );
-        if ( !empty( $m['policy_pay'] ) ) {
-            $offer_data['listingPolicies']['paymentPolicyId'] = $m['policy_pay'];
-        }
-        if ( !empty( $m['category2_id'] ) ) {
-            $offer_data['secondaryCategoryId'] = $m['category2_id'];
-        }
-        $offer_result = $api->create_or_update_offer( $sku, $offer_data );
+        $offer_result = $api->create_or_update_offer( $sku, $payload['offer'] );
         if ( is_wp_error( $offer_result ) ) {
             A1WooBay_Product_Meta::set_listing_error( $product_id, $offer_result->get_error_message() );
             wp_send_json_error( array(
@@ -427,91 +349,49 @@ class A1WooBay_Ajax {
             );
         }
         $api = A1WooBay_API::get_instance();
-        $sku = ( $product->get_sku() ?: 'a1wb-' . $product_id );
-        // Images (Pro only - see A1WooBay_License::allow_image_sync()).
-        // Stripped entirely from the free/wp.org build (WordPress.org
-        // Guideline 5) - this "if" block is auto-removed by Freemius's
-        // code-stripping build step. Must be an isolated is__premium_only()
-        // condition (no && / || in the same expression) - confirmed against
-        // an actual Freemius-generated free zip that a compound condition
-        // does NOT get stripped, only this exact documented form does.
-        $image_urls = array();
-        // Aspects
-        $aspects = array();
-        foreach ( $m['item_specifics'] ?? array() as $spec ) {
-            if ( empty( $spec['name'] ) ) {
-                continue;
+        // Variable products: revise every variation and re-publish the group.
+        if ( $product->is_type( 'variable' ) ) {
+            if ( !A1WooBay_Variations::applies( $product, $m ) ) {
+                return array(
+                    'success' => false,
+                    'message' => 'This is a variable product, but its eBay profile lists single items. Set the profile\'s Variation Mode to "List as item with variations".',
+                );
             }
-            if ( 'attribute' === ($spec['source'] ?? 'custom') ) {
-                $val = $product->get_attribute( $spec['value'] ?? '' );
-                if ( $val ) {
-                    $aspects[$spec['name']] = array($val);
-                }
-            } elseif ( !empty( $spec['value'] ) ) {
-                $aspects[$spec['name']] = array($spec['value']);
+            $result = A1WooBay_Variations::revise(
+                $product,
+                $m,
+                (string) $effective_cat_id,
+                (string) $effective_condition,
+                (int) $template_id
+            );
+            if ( !$result['success'] ) {
+                return array(
+                    'success' => false,
+                    'message' => $result['message'],
+                );
             }
+            return array(
+                'success'    => true,
+                'message'    => 'Listing revised successfully.',
+                'listing_id' => $result['listing_id'] ?? '',
+            );
         }
-        $prod_brand = A1WooBay_Product_Meta::get_brand( $product_id );
-        $prod_mpn = A1WooBay_Product_Meta::get_mpn( $product_id );
-        $prod_upc = A1WooBay_Product_Meta::get_upc( $product_id );
-        if ( $prod_brand ) {
-            $aspects['Brand'] = array($prod_brand);
-        } elseif ( !isset( $aspects['Brand'] ) ) {
-            $aspects['Brand'] = array('Unbranded');
-        }
-        if ( $prod_mpn ) {
-            $aspects['MPN'] = array($prod_mpn);
-        }
-        foreach ( A1WooBay_Product_Meta::get_item_specifics( $product_id ) as $pspec ) {
-            if ( empty( $pspec['name'] ) ) {
-                continue;
-            }
-            if ( 'attribute' === ($pspec['source'] ?? 'custom') ) {
-                $val = $product->get_attribute( $pspec['value'] ?? '' );
-                if ( $val ) {
-                    $aspects[$pspec['name']] = array($val);
-                }
-            } elseif ( !empty( $pspec['value'] ) ) {
-                $aspects[$pspec['name']] = array($pspec['value']);
-            }
-        }
-        $custom_title = A1WooBay_Product_Meta::get_custom_title( $product_id );
-        $ebay_title = ( $custom_title ? self::truncate_ebay_title( $custom_title ) : self::truncate_ebay_title( $product->get_name() ) );
-        $effective_cond_desc = ( A1WooBay_Product_Meta::get_condition_desc( $product_id ) ?: $m['condition_desc'] ?? '' );
-        $inventory_item = array(
-            'availability'         => array(
-                'shipToLocationAvailability' => array(
-                    'quantity' => max( 1, ( (int) $product->get_stock_quantity() ?: 1 ) ),
-                ),
-            ),
-            'condition'            => $effective_condition,
-            'conditionDescription' => $effective_cond_desc,
-            'product'              => array(
-                'title'     => $ebay_title,
-                'imageUrls' => $image_urls,
-                'aspects'   => $aspects,
-            ),
+        // Build the inventory item + offer payloads (shared with verify_product()).
+        $payload = A1WooBay_Listing_Builder::build(
+            $product,
+            $m,
+            (string) $effective_cat_id,
+            (string) $effective_condition,
+            (int) $template_id
         );
-        if ( $prod_upc ) {
-            $inventory_item['product']['upc'] = array($prod_upc);
-        }
-        $weight = (float) $product->get_weight();
-        if ( $weight > 0 ) {
-            $wc_weight_unit = get_option( 'woocommerce_weight_unit', 'lbs' );
-            $ebay_weight_unit_map = array(
-                'lbs' => 'POUND',
-                'oz'  => 'OUNCE',
-                'kg'  => 'KILOGRAM',
-                'g'   => 'GRAM',
-            );
-            $inventory_item['packageWeightAndSize'] = array(
-                'weight' => array(
-                    'value' => $weight,
-                    'unit'  => $ebay_weight_unit_map[$wc_weight_unit] ?? 'POUND',
-                ),
+        if ( $payload['quantity'] < 1 ) {
+            return array(
+                'success' => false,
+                'message' => 'This product has no stock available (quantity 0 or marked out of stock). eBay needs a quantity of at least 1 to publish.',
             );
         }
-        $item_result = $api->create_or_update_inventory_item( $sku, $inventory_item );
+        $sku = $payload['sku'];
+        $item_result = $api->create_or_update_inventory_item( $sku, $payload['inventory_item'] );
         if ( is_wp_error( $item_result ) ) {
             A1WooBay_Product_Meta::set_listing_error( $product_id, $item_result->get_error_message() );
             return array(
@@ -519,45 +399,7 @@ class A1WooBay_Ajax {
                 'message' => 'Inventory update failed: ' . $item_result->get_error_message(),
             );
         }
-        // Description Templates are a Pro-only feature (WordPress.org
-        // Guideline 5) - physically absent from the free/wp.org build.
-        $description = '';
-        if ( !$description ) {
-            $description = '<p>' . wp_kses_post( ( $product->get_description() ?: $product->get_short_description() ) ) . '</p>';
-        }
-        $price = self::calculate_price( $product, $m );
-        $offer_data = array(
-            'sku'                 => $sku,
-            'marketplaceId'       => A1WooBay_API::MARKETPLACE,
-            'format'              => 'FIXED_PRICE',
-            'availableQuantity'   => max( 1, ( (int) $product->get_stock_quantity() ?: 1 ) ),
-            'categoryId'          => $effective_cat_id,
-            'listingDescription'  => $description,
-            'listingDuration'     => ( get_post_meta( $product->get_id(), '_a1wb_prod_duration', true ) ?: (( $m['duration'] ?: 'GTC' )) ),
-            'listingPolicies'     => array(
-                'fulfillmentPolicyId' => $m['policy_ship'] ?? '',
-                'returnPolicyId'      => $m['policy_return'] ?? '',
-            ),
-            'pricingSummary'      => array(
-                'price' => array(
-                    'currency' => ( $m['currency'] ?: 'USD' ),
-                    'value'    => number_format(
-                        $price,
-                        2,
-                        '.',
-                        ''
-                    ),
-                ),
-            ),
-            'merchantLocationKey' => A1WooBay_API::LOCATION_KEY,
-        );
-        if ( !empty( $m['policy_pay'] ) ) {
-            $offer_data['listingPolicies']['paymentPolicyId'] = $m['policy_pay'];
-        }
-        if ( !empty( $m['category2_id'] ) ) {
-            $offer_data['secondaryCategoryId'] = $m['category2_id'];
-        }
-        $offer_result = $api->create_or_update_offer( $sku, $offer_data );
+        $offer_result = $api->create_or_update_offer( $sku, $payload['offer'] );
         if ( is_wp_error( $offer_result ) ) {
             return array(
                 'success' => false,
@@ -637,6 +479,19 @@ class A1WooBay_Ajax {
                 'message' => 'No offer found. Please verify the listing first.',
             ) );
         }
+        // Variation listing: publish the whole group.
+        if ( $product->is_type( 'variable' ) && '' !== A1WooBay_Variations::get_group_key( $product_id ) ) {
+            $group_result = A1WooBay_Variations::publish( $product_id );
+            if ( !$group_result['success'] ) {
+                wp_send_json_error( array(
+                    'message' => $group_result['message'],
+                ) );
+            }
+            wp_send_json_success( array(
+                'message'    => 'Published! Listing is now live.',
+                'listing_id' => $group_result['listing_id'] ?? '',
+            ) );
+        }
         $api = A1WooBay_API::get_instance();
         $result = $api->publish_offer( $offer_id );
         if ( is_wp_error( $result ) ) {
@@ -661,6 +516,11 @@ class A1WooBay_Ajax {
      * @return array{success: bool, message: string}
      */
     public static function do_end_listing( int $product_id ) : array {
+        // Variation listing: withdraw the whole group.
+        $maybe_variable = wc_get_product( $product_id );
+        if ( $maybe_variable && $maybe_variable->is_type( 'variable' ) && '' !== A1WooBay_Variations::get_group_key( $product_id ) ) {
+            return A1WooBay_Variations::end( $product_id );
+        }
         $offer_id = A1WooBay_Product_Meta::get_offer_id( $product_id );
         if ( $offer_id ) {
             $api = A1WooBay_API::get_instance();
@@ -716,6 +576,15 @@ class A1WooBay_Ajax {
                 'message' => 'Product not found.',
             ) );
         }
+        // Variation listing: end the whole group on eBay, mark it sold locally.
+        // Stock is left alone - each variation keeps its own count.
+        if ( $product->is_type( 'variable' ) && '' !== A1WooBay_Variations::get_group_key( $product_id ) ) {
+            A1WooBay_API::get_instance()->withdraw_offer_by_inventory_item_group( A1WooBay_Variations::get_group_key( $product_id ) );
+            A1WooBay_Product_Meta::set_listing_sold( $product_id );
+            wp_send_json_success( array(
+                'message' => 'Marked as sold. The variation listing was ended on eBay.',
+            ) );
+        }
         // End the listing on eBay if we have an offer ID
         $offer_id = A1WooBay_Product_Meta::get_offer_id( $product_id );
         if ( $offer_id ) {
@@ -733,50 +602,6 @@ class A1WooBay_Ajax {
         wp_send_json_success( array(
             'message' => 'Marked as sold. WooCommerce stock set to 0.',
         ) );
-    }
-
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
-    private static function calculate_price( $product, $profile_meta ) {
-        // Product-level override takes priority over profile setting.
-        $prod_type = get_post_meta( $product->get_id(), '_a1wb_price_type', true );
-        if ( $prod_type ) {
-            $type = $prod_type;
-            $val = (float) get_post_meta( $product->get_id(), '_a1wb_price_value', true );
-        } else {
-            $type = $profile_meta['price_type'] ?? 'none';
-            $val = (float) ($profile_meta['price_value'] ?? 0);
-        }
-        switch ( $type ) {
-            case 'sale_price':
-                $price = (float) (( $product->get_sale_price() ?: $product->get_price() ));
-                break;
-            case 'regular_price':
-                $price = (float) $product->get_regular_price();
-                break;
-            case 'percent':
-                $price = (float) $product->get_price() * (1 + $val / 100);
-                break;
-            case 'fixed':
-                $price = $val;
-                break;
-            default:
-                $price = (float) $product->get_price();
-        }
-        return round( $price, 2 );
-    }
-
-    private static function truncate_ebay_title( $title ) {
-        if ( mb_strlen( $title ) <= 80 ) {
-            return $title;
-        }
-        $trimmed = mb_substr( $title, 0, 80 );
-        $last_space = mb_strrpos( $trimmed, ' ' );
-        if ( $last_space > 50 ) {
-            $trimmed = mb_substr( $trimmed, 0, $last_space );
-        }
-        return rtrim( $trimmed );
     }
 
     public function fetch_ebay_inventory() {
@@ -811,7 +636,9 @@ class A1WooBay_Ajax {
             if ( !$product ) {
                 continue;
             }
-            $sku = $product->get_sku();
+            // Real WooCommerce SKU, or the a1wb-<id> SKU this plugin generated
+            // when it published a product that has no SKU.
+            $sku = A1WooBay_Listing_Builder::get_ebay_sku( $product );
             if ( $sku ) {
                 $wc_by_sku[$sku] = array(
                     'id'       => $p->ID,
@@ -903,7 +730,7 @@ class A1WooBay_Ajax {
         }
         // Back-fill product identifiers and specifics from eBay data
         $api = A1WooBay_API::get_instance();
-        $sku = $product->get_sku();
+        $sku = A1WooBay_Listing_Builder::get_known_ebay_sku( $product );
         if ( $sku ) {
             // Fetch inventory item for brand, MPN, UPC, aspects
             $inv = $api->get_inventory_item( $sku );
@@ -994,7 +821,7 @@ class A1WooBay_Ajax {
                 'message' => 'Product not found.',
             ) );
         }
-        $sku = $product->get_sku();
+        $sku = A1WooBay_Listing_Builder::get_known_ebay_sku( $product );
         if ( !$sku ) {
             wp_send_json_error( array(
                 'message' => 'Product has no SKU.',

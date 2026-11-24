@@ -6,7 +6,7 @@ Tested up to: 7.0
 Requires PHP: 8.2
 WC requires at least: 9.5
 WC tested up to: 10.9
-Stable tag: 1.2.9
+Stable tag: 1.3.2
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,6 +32,24 @@ This plugin also uses the [Freemius](https://freemius.com) SDK for license manag
 Full setup walkthrough with screenshots: [a1plugins.com/a1-ebay-integration-for-woocommerce-docs](https://a1plugins.com/a1-ebay-integration-for-woocommerce-docs)
 
 == Changelog ==
+
+= 1.3.2 =
+* Fix: The eBay connection could drop a few hours after connecting ("Not connected to eBay") and need reconnecting. eBay returns only a new access token when one is renewed, and the plugin was discarding its stored refresh token when it saved that reply, so the second renewal had nothing to renew with. The refresh token is now kept.
+* Update: Bundled Freemius SDK updated from 2.13.4 to 2.13.5 (security hardening: output escaping and an admin-capability check on the opt-in screen).
+* Change: Two Pro-only scripts (Orders screen and tracking box) are now marked Pro-only so they are no longer shipped in the free version. No change in behaviour.
+
+= 1.3.1 =
+* Fix: The eBay Listings, Import & Adopt and eBay Orders screens did nothing when clicked. Their scripts were moved out of inline code in 1.2.7 but were never loaded, so the row links (Verify, Revise, End Listing, Re-sync), bulk actions, Check for Sales, Scan eBay Inventory, Adopt Listing and Check for New Sales had no effect. Each screen now loads its own script. Listing, ending and revising from the product edit screen was not affected.
+
+= 1.3.0 =
+* New: Variation support. A variable WooCommerce product (for example one with a Size or Quality dropdown) can now be listed as ONE eBay listing with one choice per variation. Set the eBay profile's Variation Mode to "List as item with variations" and, if your attribute or value names differ from eBay's, fill in the new Variation Mapping box (for example `Quality => Letter Grade` and `Quality: AAAA / Near Mint => AAAA`). Verify, Publish, Revise, End Listing, Mark as Sold and the bulk actions all work on variation listings. Each variation keeps its own price and stock.
+* New: When a variation sells out, its quantity is set to 0 on eBay in the background so eBay stops selling it; when the last variation sells out the whole listing ends. Scheduled and manual sync pull each variation's stock (and price, if enabled) from eBay.
+* New: Variation listings use one photo on the product for every variation unless a variation has its own photo (photo sync is a Pro feature, as before).
+* Fix: Listings created without photos were rejected by eBay ("imageUrls cannot be null or empty") because the plugin sent an empty photo list. The photo field is now omitted when there are no photos.
+* Fix: Products with no SKU are published to eBay under a generated SKU, but eBay orders for them could not be matched back, which created hidden placeholder products and left the products out of sync. Orders, sync, scan, adopt and re-sync now recognise the generated SKU.
+* Fix: A product with no stock (quantity 0 or marked out of stock) was being listed with a quantity of 1. Verify and Revise now refuse it with a clear message.
+* Change: A variable product whose profile lists single items now shows a clear message instead of an eBay error. Verify now checks price and stock before sending anything to eBay.
+* Change: Internal clean-up - listing payloads are built in one shared place instead of two copies. No change to how simple products are listed.
 
 = 1.2.9 =
 * wp.org Round 2 review fixes:

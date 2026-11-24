@@ -46,6 +46,39 @@ class A1WooBay_Admin {
                 'nonce'    => wp_create_nonce( 'a1woobay_admin_ajax' ),
             ) );
         }
+        // eBay Listings page - listings-page.js (row actions, bulk actions,
+        // Check for Sales, column sorting) was extracted from an inline script
+        // in 1.2.7 but never enqueued, so every link and button on this screen
+        // did nothing. Same bug as the Settings page below.
+        if ( false !== strpos( $screen->id, 'a1woobay-listings' ) ) {
+            wp_enqueue_script(
+                'a1woobay-listings-page',
+                A1WOOBAY_PLUGIN_URL . 'assets/js/listings-page.js',
+                array('jquery'),
+                A1WOOBAY_VERSION,
+                true
+            );
+            wp_localize_script( 'a1woobay-listings-page', 'a1wbListings', array(
+                'ajaxUrl'            => admin_url( 'admin-ajax.php' ),
+                'productActionNonce' => wp_create_nonce( 'a1woobay_product_action' ),
+                'importOrdersNonce'  => wp_create_nonce( 'a1woobay_import_orders' ),
+            ) );
+        }
+        // Import & Adopt page - import-page.js (Scan eBay Inventory, Adopt
+        // Listing) had the same missing-enqueue problem.
+        if ( false !== strpos( $screen->id, 'a1woobay-import' ) ) {
+            wp_enqueue_script(
+                'a1woobay-import-page',
+                A1WOOBAY_PLUGIN_URL . 'assets/js/import-page.js',
+                array('jquery'),
+                A1WOOBAY_VERSION,
+                true
+            );
+            wp_localize_script( 'a1woobay-import-page', 'a1wbImport', array(
+                'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+                'nonce'   => wp_create_nonce( 'a1woobay_admin_ajax' ),
+            ) );
+        }
         // Settings page - was never enqueued, so "Import Orders Now" and
         // "Sync Now" had no click handlers bound at all (found 2026-08-18
         // while testing the puzzlesnmore.com eBay reconnect: 0 of 157

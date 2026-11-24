@@ -33,6 +33,9 @@ class A1WooBay_Profiles {
 	const META_PRICE_VALUE    = '_a1wb_price_value';
 	const META_TEMPLATE_ID    = '_a1wb_template_id';
 	const META_VARIATIONS     = '_a1wb_variations_mode';
+	// Free-text mapping of WooCommerce variation attributes/values to eBay
+	// aspects/values (see A1WooBay_Variations::parse_map() for the format).
+	const META_VARIATION_MAP  = '_a1wb_variation_map';
 	const META_FREE_SHIPPING  = '_a1wb_free_shipping';
 	const META_GLOBAL_SHIP    = '_a1wb_global_shipping';
 	const META_ITEM_SPECIFICS = '_a1wb_item_specifics';
@@ -175,6 +178,7 @@ class A1WooBay_Profiles {
 			'price_value'    => get_post_meta( $id, self::META_PRICE_VALUE,     true ) ?: '0',
 			'template_id'    => get_post_meta( $id, self::META_TEMPLATE_ID,     true ),
 			'variations'     => get_post_meta( $id, self::META_VARIATIONS,      true ) ?: 'single',
+			'variation_map'  => (string) get_post_meta( $id, self::META_VARIATION_MAP, true ),
 			'free_shipping'  => get_post_meta( $id, self::META_FREE_SHIPPING,   true ) ?: '0',
 			'global_ship'    => get_post_meta( $id, self::META_GLOBAL_SHIP,     true ) ?: '0',
 			'item_specifics' => $specifics,
@@ -230,6 +234,8 @@ class A1WooBay_Profiles {
 		update_post_meta( $id, self::META_PRICE_VALUE,    $s( $data['price_value']    ?? '0' ) );
 		update_post_meta( $id, self::META_TEMPLATE_ID,    (int) ( $data['template_id'] ?? 0 ) );
 		update_post_meta( $id, self::META_VARIATIONS,     $s( $data['variations']     ?? 'single' ) );
+		// Multi-line field: sanitize_textarea_field() keeps the line breaks.
+		update_post_meta( $id, self::META_VARIATION_MAP,  sanitize_textarea_field( $data['variation_map'] ?? '' ) );
 		update_post_meta( $id, self::META_FREE_SHIPPING,  $s( $data['free_shipping']  ?? '0' ) );
 		update_post_meta( $id, self::META_GLOBAL_SHIP,    $s( $data['global_ship']    ?? '0' ) );
 

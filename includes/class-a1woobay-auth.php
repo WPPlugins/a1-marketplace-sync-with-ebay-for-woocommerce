@@ -98,6 +98,22 @@ class A1WooBay_Auth {
 	// Token storage
 
 	private function save_tokens( $token_data ) {
+		// eBay's refresh-token grant returns ONLY a new access token - no
+		// refresh_token field. Saving that response as-is used to wipe the
+		// stored refresh token, so the connection worked for the first
+		// refresh (~2 hours) and then dropped until the merchant reconnected.
+		// Keep the existing refresh token (and its expiry) unless eBay sent a
+		// new one (a fresh authorization does).
+		if ( empty( $token_data['refresh_token'] ) ) {
+			$existing = $this->get_tokens();
+			if ( $existing && ! empty( $existing['refresh_token'] ) ) {
+				$token_data['refresh_token'] = $existing['refresh_token'];
+				if ( ! empty( $existing['refresh_token_expires_at'] ) ) {
+					$token_data['refresh_token_expires_at'] = $existing['refresh_token_expires_at'];
+				}
+			}
+		}
+
 		$token_data['expires_at'] = time() + (int) ( isset( $token_data['expires_in'] ) ? $token_data['expires_in'] : 7200 );
 		// Refresh token lasts 18 months; track its expiry so is_connected() stays accurate.
 		if ( ! empty( $token_data['refresh_token_expires_in'] ) ) {

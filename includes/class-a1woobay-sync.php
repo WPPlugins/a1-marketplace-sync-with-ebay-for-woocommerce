@@ -125,7 +125,16 @@ class A1WooBay_Sync {
 				continue;
 			}
 
-			$sku      = $product->get_sku();
+			// Variation listing: sync each variation instead of the parent.
+			if ( $product->is_type( 'variable' ) && '' !== A1WooBay_Variations::get_group_key( $pid ) ) {
+				$var_result = A1WooBay_Variations::pull_sync( $product, (bool) get_option( self::OPT_PULL_PRICE, '0' ) );
+				$updated   += $var_result['updated'];
+				$errors    += $var_result['errors'];
+				$log        = array_merge( $log, $var_result['log'] );
+				continue;
+			}
+
+			$sku      = A1WooBay_Listing_Builder::get_known_ebay_sku( $product );
 			$offer_id = A1WooBay_Product_Meta::get_offer_id( $pid );
 
 			if ( ! $sku ) {

@@ -282,6 +282,56 @@ class A1WooBay_API {
 		return $this->get( '/sell/inventory/v1/offer/' . rawurlencode( $offer_id ) );
 	}
 
+	// -------------------------------------------------------------------------
+	// Sell Inventory API - Inventory Item Groups (multi-variation listings)
+	// -------------------------------------------------------------------------
+	//
+	// A variation listing on eBay is: one inventory item per variant SKU, one
+	// inventory item GROUP that ties the variant SKUs together and declares
+	// which aspects vary (e.g. Size, Color), one offer per variant SKU, and a
+	// single publish/withdraw call against the GROUP KEY (not an offer ID).
+
+	/**
+	 * Create or fully replace an inventory item group.
+	 *
+	 * $data: title, description, imageUrls, aspects, variantSKUs, and
+	 * variesBy { aspectsImageVariesBy, specifications: [ { name, values } ] }.
+	 */
+	public function create_or_replace_inventory_item_group( $group_key, $data ) {
+		return $this->put( '/sell/inventory/v1/inventory_item_group/' . rawurlencode( $group_key ), $data );
+	}
+
+	public function get_inventory_item_group( $group_key ) {
+		return $this->get( '/sell/inventory/v1/inventory_item_group/' . rawurlencode( $group_key ) );
+	}
+
+	/** Deletes the group definition (not the inventory items or live listing). */
+	public function delete_inventory_item_group( $group_key ) {
+		return $this->delete( '/sell/inventory/v1/inventory_item_group/' . rawurlencode( $group_key ) );
+	}
+
+	/** Publish every offer in the group as one multi-variation listing. Returns listingId. */
+	public function publish_offer_by_inventory_item_group( $group_key ) {
+		return $this->post(
+			'/sell/inventory/v1/offer/publish_by_inventory_item_group',
+			array(
+				'inventoryItemGroupKey' => $group_key,
+				'marketplaceId'         => self::MARKETPLACE,
+			)
+		);
+	}
+
+	/** End the whole multi-variation listing. */
+	public function withdraw_offer_by_inventory_item_group( $group_key ) {
+		return $this->post(
+			'/sell/inventory/v1/offer/withdraw_by_inventory_item_group',
+			array(
+				'inventoryItemGroupKey' => $group_key,
+				'marketplaceId'         => self::MARKETPLACE,
+			)
+		);
+	}
+
 	public function get_item_watch_count( $item_id ) {
 		$token = $this->auth->get_access_token();
 		if ( ! $token ) {

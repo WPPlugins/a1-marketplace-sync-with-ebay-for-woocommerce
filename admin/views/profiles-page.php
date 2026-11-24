@@ -39,6 +39,7 @@ if ( isset( $_SERVER['REQUEST_METHOD'] ) && 'POST' === $_SERVER['REQUEST_METHOD'
 			'price_type'     => sanitize_text_field( wp_unslash( $_POST['prf_price_type']    ?? 'none' ) ),
 			'price_value'    => sanitize_text_field( wp_unslash( $_POST['prf_price_value']   ?? '0' ) ),
 			'variations'     => sanitize_text_field( wp_unslash( $_POST['prf_variations']    ?? 'single' ) ),
+			'variation_map'  => sanitize_textarea_field( wp_unslash( $_POST['prf_var_map']   ?? '' ) ),
 			'free_shipping'  => isset( $_POST['prf_free_ship'] )   ? '1' : '0',
 			'global_ship'    => isset( $_POST['prf_global_ship'] ) ? '1' : '0',
 			'item_specifics' => json_decode( sanitize_textarea_field( wp_unslash( $_POST['prf_item_specifics'] ?? '[]' ) ), true ) ?: array(),
@@ -325,6 +326,19 @@ function a1wb_section( $title ) {
 								<option value="<?php echo esc_attr( $val ); ?>" <?php selected( $m['variations'] ?? 'single', $val ); ?>><?php echo esc_html( $label ); ?></option>
 							<?php endforeach; ?>
 						</select>
+						<p class="description"><?php esc_html_e( 'Choose "List as item with variations" for variable WooCommerce products (for example a product with a Size or Quality dropdown). Each variation becomes one choice on a single eBay listing. Simple products are not affected by this setting.', 'a1-marketplace-sync-with-ebay-for-woocommerce' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th><label for="prf_var_map"><?php esc_html_e( 'Variation Mapping', 'a1-marketplace-sync-with-ebay-for-woocommerce' ); ?></label></th>
+					<td>
+						<textarea id="prf_var_map" name="prf_var_map" rows="6" class="large-text code" placeholder="Quality =&gt; Letter Grade&#10;Quality: AAAAA / Mint =&gt; AAAAA&#10;Quality: AAAA / Near Mint =&gt; AAAA"><?php echo esc_textarea( $m['variation_map'] ?? '' ); ?></textarea>
+						<p class="description">
+							<?php esc_html_e( 'Optional. One rule per line. By default each WooCommerce attribute is sent to eBay under its own name and value.', 'a1-marketplace-sync-with-ebay-for-woocommerce' ); ?><br>
+							<?php esc_html_e( 'Rename an attribute to the eBay name:', 'a1-marketplace-sync-with-ebay-for-woocommerce' ); ?> <code>Quality =&gt; Letter Grade</code><br>
+							<?php esc_html_e( 'Change a value to the one eBay accepts:', 'a1-marketplace-sync-with-ebay-for-woocommerce' ); ?> <code>Quality: AAAA / Near Mint =&gt; AAAA</code><br>
+							<?php esc_html_e( 'Use "Search eBay" and "Load Suggested Specifics" on a product to see which aspects and values your eBay category allows.', 'a1-marketplace-sync-with-ebay-for-woocommerce' ); ?>
+						</p>
 					</td>
 				</tr>
 			</table>
