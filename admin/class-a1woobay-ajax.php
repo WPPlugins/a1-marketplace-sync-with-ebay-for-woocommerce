@@ -127,6 +127,10 @@ class A1WooBay_Ajax {
         }
         $profile_id = A1WooBay_Product_Meta::get_profile_id( $product_id );
         $template_id = A1WooBay_Product_Meta::get_template_id( $product_id );
+        // The status before this verify. A product only stays "active" if it was
+        // active; a stale eBay item ID alone (left behind by an ended listing or a
+        // failed re-list) does not make it live.
+        $previous_status = A1WooBay_Product_Meta::get_status( $product_id );
         if ( !$profile_id ) {
             wp_send_json_error( array(
                 'message' => 'No eBay profile assigned. Edit the product and select a profile.',
@@ -202,7 +206,7 @@ class A1WooBay_Ajax {
                 ) );
             }
             $group_key = $result['group_key'];
-            if ( A1WooBay_Product_Meta::get_ebay_item_id( $product_id ) ) {
+            if ( A1WooBay_Product_Meta::keeps_active_after_verify( $product_id, $previous_status ) ) {
                 A1WooBay_Product_Meta::set_listing_active( $product_id );
                 wp_send_json_success( array(
                     'message'  => sprintf( 'Verified %d variations! Use Revise to push changes to eBay.', $result['variants'] ),
@@ -253,8 +257,7 @@ class A1WooBay_Ajax {
         A1WooBay_Product_Meta::clear_needs_revision( $product_id );
         // If this product already has a live eBay listing (adopted or previously published),
         // go back to 'active' so Revise shows instead of Publish.
-        $existing_item_id = A1WooBay_Product_Meta::get_ebay_item_id( $product_id );
-        if ( $existing_item_id ) {
+        if ( A1WooBay_Product_Meta::keeps_active_after_verify( $product_id, $previous_status ) ) {
             A1WooBay_Product_Meta::set_listing_active( $product_id );
             wp_send_json_success( array(
                 'message'  => 'Verified! Use Revise to push changes to eBay.',

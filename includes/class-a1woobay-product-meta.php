@@ -858,7 +858,7 @@ class A1WooBay_Product_Meta {
                 echo esc_attr( $post->ID );
                 ?>">
 					<?php 
-                echo ( $ebay_item_id ? esc_html__( 'Revise Listing', 'a1-marketplace-sync-with-ebay-for-woocommerce' ) : esc_html__( 'Publish to eBay', 'a1-marketplace-sync-with-ebay-for-woocommerce' ) );
+                esc_html_e( 'Publish to eBay', 'a1-marketplace-sync-with-ebay-for-woocommerce' );
                 ?>
 				</button>
 				<button type="button" id="a1wb-verify-btn" class="button" data-product-id="<?php 
@@ -1054,6 +1054,19 @@ class A1WooBay_Product_Meta {
         self::clear_needs_revision( $product_id );
     }
 
+    /**
+     * After a successful Verify: should the product go back to 'active' (a live
+     * listing that only needs Revise) or to 'verified' (ready to Publish / Re-list)?
+     *
+     * Active only if it WAS active and has an eBay item ID. An item ID by itself
+     * proves nothing: an ended listing, or a re-list that failed, still carries the
+     * old ID, and treating that as live made the panel say "Published" when eBay
+     * showed the item as ended.
+     */
+    public static function keeps_active_after_verify( $product_id, $previous_status ) : bool {
+        return self::STATUS_ACTIVE === $previous_status && '' !== (string) self::get_ebay_item_id( $product_id );
+    }
+
     public static function set_listing_ended( $product_id ) {
         update_post_meta( $product_id, self::META_EBAY_STATUS, self::STATUS_ENDED );
         update_post_meta( $product_id, self::META_EBAY_SYNCED, time() );
@@ -1212,7 +1225,7 @@ class A1WooBay_Product_Meta {
                 $action_btn_class = 'button button-primary';
             } elseif ( self::STATUS_VERIFIED === $status ) {
                 $action = 'publish';
-                $action_label = ( $item_id ? __( 'Revise Listing', 'a1-marketplace-sync-with-ebay-for-woocommerce' ) : __( 'Publish to eBay', 'a1-marketplace-sync-with-ebay-for-woocommerce' ) );
+                $action_label = __( 'Publish to eBay', 'a1-marketplace-sync-with-ebay-for-woocommerce' );
                 $action_btn_class = 'button button-primary';
             } elseif ( self::STATUS_ACTIVE === $status ) {
                 $action = 'verify';

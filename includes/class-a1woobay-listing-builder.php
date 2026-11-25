@@ -273,6 +273,44 @@ class A1WooBay_Listing_Builder {
     }
 
     /**
+     * WooCommerce length/width/height -> eBay packageWeightAndSize.dimensions block,
+     * or null unless all three are set. eBay needs dimensions (as well as weight)
+     * for calculated shipping and rejects the publish with "invalid shipping package
+     * details" without them.
+     */
+    public static function package_dimensions( $product ) : ?array {
+        $length = (float) $product->get_length();
+        $width = (float) $product->get_width();
+        $height = (float) $product->get_height();
+        if ( $length <= 0 || $width <= 0 || $height <= 0 ) {
+            return null;
+        }
+        // eBay accepts INCH, FEET, CENTIMETER, METER. factor converts from the WooCommerce unit.
+        $units = array(
+            'in' => array('INCH', 1),
+            'yd' => array('FEET', 3),
+            'cm' => array('CENTIMETER', 1),
+            'mm' => array('CENTIMETER', 0.1),
+            'm'  => array('METER', 1),
+        );
+        list( $ebay_unit, $factor ) = $units[get_option( 'woocommerce_dimension_unit', 'in' )] ?? array('INCH', 1);
+        return array(
+            'dimensions' => array(
+                'length' => round( $length * $factor, 2 ),
+                'width'  => round( $width * $factor, 2 ),
+                'height' => round( $height * $factor, 2 ),
+                'unit'   => $ebay_unit,
+            ),
+        );
+    }
+
+    /** Weight and dimensions together: the packageWeightAndSize block, or null if neither is set. */
+    public static function package_info( $product ) : ?array {
+        $package = array_merge( ( self::package_weight( $product ) ?: array() ), ( self::package_dimensions( $product ) ?: array() ) );
+        return ( $package ?: null );
+    }
+
+    /**
      * The offer fields that are identical for every offer of a listing
      * (everything except sku, quantity, price and description).
      */
@@ -348,7 +386,7 @@ class A1WooBay_Listing_Builder {
         if ( $prod_upc ) {
             $inventory_item['product']['upc'] = array($prod_upc);
         }
-        $package = self::package_weight( $product );
+        $package = self::package_info( $product );
         if ( $package ) {
             $inventory_item['packageWeightAndSize'] = $package;
         }

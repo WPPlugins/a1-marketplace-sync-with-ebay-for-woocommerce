@@ -6,7 +6,7 @@ Tested up to: 7.0
 Requires PHP: 8.2
 WC requires at least: 9.5
 WC tested up to: 10.9
-Stable tag: 1.3.3
+Stable tag: 1.3.5
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,6 +32,12 @@ This plugin also uses the [Freemius](https://freemius.com) SDK for license manag
 Full setup walkthrough with screenshots: [a1plugins.com/a1-ebay-integration-for-woocommerce-docs](https://a1plugins.com/a1-ebay-integration-for-woocommerce-docs)
 
 == Changelog ==
+
+= 1.3.5 =
+* Fix: Listings could not be published or re-listed under a calculated-shipping policy. eBay rejected them with 'invalid shipping package details' because the plugin sent only the product weight. The product's length, width and height (Product data, Shipping tab) are now sent to eBay as well. Set all three, plus the weight, on products that use calculated shipping.
+
+= 1.3.4 =
+* Fix: After an eBay listing had ended, or a re-list had failed, clicking Verify marked the product as Published even though nothing was live on eBay (the plugin trusted the old eBay item number). Verify now only keeps a product as Published if it was already published; otherwise it marks it Verified so you can Publish or Re-list it. The button on a Verified product now always reads Publish to eBay.
 
 = 1.3.3 =
 * Fix: When a variation sold out and was later restocked in WooCommerce, eBay kept showing it as sold out, and the next inventory sync copied eBay's zero back into WooCommerce. A restocked variation is now sent to eBay automatically in the background.

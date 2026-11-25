@@ -261,7 +261,7 @@ class A1WooBay_Variations {
 		$title       = A1WooBay_Listing_Builder::title( $parent );
 		$cond_desc   = A1WooBay_Product_Meta::get_condition_desc( $parent_id ) ?: ( $m['condition_desc'] ?? '' );
 		$base_offer  = A1WooBay_Listing_Builder::offer_base( $m, $category_id, $parent_id );
-		$parent_pkg  = A1WooBay_Listing_Builder::package_weight( $parent );
+		$parent_pkg  = A1WooBay_Listing_Builder::package_info( $parent );
 
 		$built    = array();
 		$skus     = array();
@@ -308,7 +308,8 @@ class A1WooBay_Variations {
 			if ( $images ) {
 				$item['product']['imageUrls'] = $images;
 			}
-			$package = A1WooBay_Listing_Builder::package_weight( $v ) ?: $parent_pkg;
+			// The variation's own weight/size win; anything it leaves blank comes from the parent.
+			$package = array_merge( $parent_pkg ?: array(), A1WooBay_Listing_Builder::package_info( $v ) ?: array() ) ?: null;
 			if ( $package ) {
 				$item['packageWeightAndSize'] = $package;
 			}
