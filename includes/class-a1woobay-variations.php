@@ -39,6 +39,14 @@ class A1WooBay_Variations {
 	/** Cron hook that pushes a sold-out variation's quantity (0) to eBay. */
 	const CRON_STOCK = 'a1woobay_variant_stock';
 
+	/**
+	 * Variation meta: set to '1' while eBay is believed to show this variation at
+	 * quantity 0 (we pushed 0 when it sold out, or the pull sync read 0). A later
+	 * restock in WooCommerce is pushed to eBay only while this is set, so ordinary
+	 * stock changes are not pushed one by one.
+	 */
+	const META_EBAY_ZERO = '_a1wb_ebay_qty_zero';
+
 	/** True while we are writing stock pulled FROM eBay, to avoid pushing it back. */
 	private static $syncing = false;
 
@@ -389,6 +397,8 @@ class A1WooBay_Variations {
 				/* translators: 1: variation SKU, 2: eBay error message */
 				return self::fail( sprintf( __( 'Inventory item error for %1$s: %2$s', 'a1-marketplace-sync-with-ebay-for-woocommerce' ), $variant['sku'], $res->get_error_message() ) );
 			}
+			$pushed = (int) ( $variant['inventory_item']['availability']['shipToLocationAvailability']['quantity'] ?? 0 );
+			self::set_ebay_zero( (int) $variant['id'], $pushed <= 0 );
 		}
 
 		$res = $api->create_or_replace_inventory_item_group( $built['group_key'], $built['group'] );
@@ -492,11 +502,23 @@ class A1WooBay_Variations {
 		);
 	}
 
+	/** Remember whether eBay is believed to show this variation at quantity 0. */
+	private static function set_ebay_zero( int $variation_id, bool $zero ): void {
+		if ( $zero ) {
+			update_post_meta( $variation_id, self::META_EBAY_ZERO, '1' );
+		} else {
+			delete_post_meta( $variation_id, self::META_EBAY_ZERO );
+		}
+	}
+
 	/**
 	 * woocommerce_variation_set_stock: when a variation of a LIVE variation
 	 * listing sells out, schedule a background push of its quantity (0) so
-	 * eBay stops selling it. Non-zero changes are reconciled by the regular
-	 * pull sync, which matches how simple products behave.
+	 * eBay stops selling it. When a variation that eBay shows at 0 is restocked
+	 * in WooCommerce, schedule the same push so the new quantity reaches eBay
+	 * (otherwise the next pull sync would copy eBay's 0 back). Other stock
+	 * changes are reconciled by the regular pull sync, which matches how
+	 * simple products behave.
 	 *
 	 * The eBay call runs from WP-Cron so a storefront checkout never waits
 	 * on the eBay API.
@@ -505,9 +527,10 @@ class A1WooBay_Variations {
 		if ( self::$syncing || ! $variation ) {
 			return;
 		}
-		$qty  = $variation->get_stock_quantity();
-		$zero = ( null !== $qty && (int) $qty <= 0 ) || 'outofstock' === $variation->get_stock_status();
-		if ( ! $zero ) {
+		$qty        = $variation->get_stock_quantity();
+		$zero       = ( null !== $qty && (int) $qty <= 0 ) || 'outofstock' === $variation->get_stock_status();
+		$ebay_zero  = '1' === (string) get_post_meta( $variation->get_id(), self::META_EBAY_ZERO, true );
+		if ( ! $zero && ! $ebay_zero ) {
 			return;
 		}
 
@@ -555,7 +578,11 @@ class A1WooBay_Variations {
 		$api = A1WooBay_API::get_instance();
 		foreach ( $built['variants'] as $variant ) {
 			if ( (int) $variant['id'] === (int) $variation_id ) {
-				$api->create_or_update_inventory_item( $variant['sku'], $variant['inventory_item'] );
+				$res = $api->create_or_update_inventory_item( $variant['sku'], $variant['inventory_item'] );
+				if ( ! is_wp_error( $res ) ) {
+					$pushed = (int) ( $variant['inventory_item']['availability']['shipToLocationAvailability']['quantity'] ?? 0 );
+					self::set_ebay_zero( (int) $variation_id, $pushed <= 0 );
+				}
 				return;
 			}
 		}
@@ -593,6 +620,7 @@ class A1WooBay_Variations {
 				$inv = $api->get_inventory_item( $sku );
 				if ( ! is_wp_error( $inv ) && isset( $inv['availability']['shipToLocationAvailability']['quantity'] ) ) {
 					$ebay_qty = (int) $inv['availability']['shipToLocationAvailability']['quantity'];
+					self::set_ebay_zero( $v->get_id(), $ebay_qty <= 0 );
 					$wc_qty   = (int) $v->get_stock_quantity();
 					if ( $ebay_qty !== $wc_qty ) {
 						$v->set_manage_stock( true );

@@ -6,7 +6,7 @@ Tested up to: 7.0
 Requires PHP: 8.2
 WC requires at least: 9.5
 WC tested up to: 10.9
-Stable tag: 1.3.2
+Stable tag: 1.3.3
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,6 +32,9 @@ This plugin also uses the [Freemius](https://freemius.com) SDK for license manag
 Full setup walkthrough with screenshots: [a1plugins.com/a1-ebay-integration-for-woocommerce-docs](https://a1plugins.com/a1-ebay-integration-for-woocommerce-docs)
 
 == Changelog ==
+
+= 1.3.3 =
+* Fix: When a variation sold out and was later restocked in WooCommerce, eBay kept showing it as sold out, and the next inventory sync copied eBay's zero back into WooCommerce. A restocked variation is now sent to eBay automatically in the background.
 
 = 1.3.2 =
 * Fix: The eBay connection could drop a few hours after connecting ("Not connected to eBay") and need reconnecting. eBay returns only a new access token when one is renewed, and the plugin was discarding its stored refresh token when it saved that reply, so the second renewal had nothing to renew with. The refresh token is now kept.
