@@ -61,8 +61,19 @@ class A1WooBay_Variations {
 	/** Variation ids whose save in progress is a stock-only change the background push will send. */
 	private static $auto_pushed = array();
 
+	/** Variable-parent ids WooCommerce is re-syncing from their variations (not a user edit of the parent). */
+	private static $sync_parents = array();
+
+	/** Variation ids whose stock change this request is one the background push sends (see on_variation_stock()). */
+	private static $stock_events = array();
+
+	/** Variation ids saved this request with a change other than stock. */
+	private static $other_edits = array();
+
 	public static function init(): void {
 		add_action( 'woocommerce_before_product_object_save', array( __CLASS__, 'note_stock_only_save' ) );
+		add_action( 'woocommerce_variable_product_sync_data', array( __CLASS__, 'note_parent_sync' ) );
+		add_action( 'woocommerce_after_product_object_save', array( __CLASS__, 'forget_parent_sync' ) );
 		add_action( 'woocommerce_variation_set_stock', array( __CLASS__, 'on_variation_stock' ) );
 		add_action( 'woocommerce_update_product_variation', array( __CLASS__, 'on_variation_updated' ) );
 		add_action( self::CRON_STOCK, array( __CLASS__, 'process_variant_stock' ) );
@@ -541,6 +552,10 @@ class A1WooBay_Variations {
 			return;
 		}
 
+		// Remember this request's stock change, for on_variation_updated(): a sale
+		// reduces stock without a normal save, so note_stock_only_save() never sees it.
+		self::$stock_events[ $variation->get_id() ] = true;
+
 		$args = array( $variation->get_id() );
 		if ( ! wp_next_scheduled( self::CRON_STOCK, $args ) ) {
 			wp_schedule_single_event( time() + 10, self::CRON_STOCK, $args );
@@ -580,12 +595,62 @@ class A1WooBay_Variations {
 			return;
 		}
 		$changed = array_keys( $product->get_changes() );
-		if ( ! $changed || array_diff( $changed, array( 'stock_quantity', 'stock_status', 'manage_stock' ) ) ) {
+		if ( $changed && array_diff( $changed, array( 'stock_quantity', 'stock_status', 'manage_stock' ) ) ) {
+			self::$other_edits[ $product->get_id() ] = true;
+			return;
+		}
+		if ( ! $changed ) {
 			return;
 		}
 		if ( self::stock_push_applies( $product ) ) {
 			self::$auto_pushed[ $product->get_id() ] = true;
 		}
+	}
+
+	/**
+	 * woocommerce_variable_product_sync_data: WooCommerce is about to re-save a
+	 * variable parent only to refresh its price range and stock status from its
+	 * variations. This happens after every variation save in the admin and after
+	 * a sale. It is not an edit of the parent, so it must not raise the
+	 * "Verification needed" notice for a stock change the background push sends.
+	 */
+	public static function note_parent_sync( $product ): void {
+		if ( $product && $product->get_id() ) {
+			self::$sync_parents[ $product->get_id() ] = true;
+		}
+	}
+
+	/** woocommerce_after_product_object_save: the sync save (if any) is over. */
+	public static function forget_parent_sync( $product ): void {
+		if ( $product && $product->get_id() ) {
+			unset( self::$sync_parents[ $product->get_id() ] );
+		}
+	}
+
+	/**
+	 * Called when a variable parent is saved: true if this save is WooCommerce's
+	 * own sync AND a stock push for one of its variations is already waiting (so
+	 * that push, not the notice, is what brings eBay up to date). Any other
+	 * parent save, or a sync with nothing queued, still raises the notice.
+	 */
+	public static function skip_parent_sync_flag( int $parent_id ): bool {
+		if ( empty( self::$sync_parents[ $parent_id ] ) ) {
+			return false;
+		}
+		unset( self::$sync_parents[ $parent_id ] );
+		if ( self::pending_ids( $parent_id ) ) {
+			return true;
+		}
+		$parent = wc_get_product( $parent_id );
+		if ( ! $parent ) {
+			return false;
+		}
+		foreach ( $parent->get_children() as $variation_id ) {
+			if ( wp_next_scheduled( self::CRON_STOCK, array( (int) $variation_id ) ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** @return int[] Variation ids with an unsent stock-only change (see META_STOCK_PENDING). */
@@ -663,8 +728,11 @@ class A1WooBay_Variations {
 			return;
 		}
 		$variation_id = (int) $variation_id;
-		$auto         = ! empty( self::$auto_pushed[ $variation_id ] );
-		unset( self::$auto_pushed[ $variation_id ] );
+		// Stock-only: either a save we saw (note_stock_only_save) or a stock change
+		// that bypasses save(), such as a sale, with nothing else edited.
+		$auto = ! empty( self::$auto_pushed[ $variation_id ] )
+			|| ( ! empty( self::$stock_events[ $variation_id ] ) && empty( self::$other_edits[ $variation_id ] ) );
+		unset( self::$auto_pushed[ $variation_id ], self::$stock_events[ $variation_id ], self::$other_edits[ $variation_id ] );
 
 		$parent_id = wp_get_post_parent_id( $variation_id );
 		if ( ! $parent_id || A1WooBay_Product_Meta::STATUS_ACTIVE !== A1WooBay_Product_Meta::get_status( $parent_id ) ) {

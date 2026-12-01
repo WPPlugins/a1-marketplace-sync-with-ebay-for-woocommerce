@@ -4,7 +4,7 @@
  * Plugin Name:       A1 Marketplace Sync with eBay for WooCommerce
  * Plugin URI:        https://a1plugins.com/a1-ebay-integration-for-woocommerce/
  * Description:       Connects WooCommerce to eBay via eBay REST APIs.
- * Version:           1.3.6
+ * Version:           1.3.7
  * Requires at least: 6.0
  * Requires PHP:      8.2
  * Requires Plugins:  woocommerce
@@ -56,7 +56,7 @@ if ( !function_exists( 'aw_fs' ) ) {
 if ( !defined( 'ABSPATH' ) ) {
     exit;
 }
-define( 'A1WOOBAY_VERSION', '1.3.6' );
+define( 'A1WOOBAY_VERSION', '1.3.7' );
 define( 'A1WOOBAY_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'A1WOOBAY_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'A1WOOBAY_PLUGIN_FILE', __FILE__ );

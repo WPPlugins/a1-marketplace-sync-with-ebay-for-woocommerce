@@ -159,6 +159,13 @@ class A1WooBay_Product_Meta {
         if ( self::STATUS_ACTIVE !== self::get_status( $product_id ) ) {
             return;
         }
+        // WooCommerce re-saves a variable parent after every variation save (and
+        // after a sale) just to refresh its price range and stock status. That is
+        // not an edit; when a variation stock push is already queued, leave the
+        // notice (and that push's bookkeeping) alone.
+        if ( A1WooBay_Variations::skip_parent_sync_flag( (int) $product_id ) ) {
+            return;
+        }
         self::flag_needs_revision( $product_id );
         // If "Revise on update" is checked, push changes to eBay automatically.
         if ( get_post_meta( (int) $product_id, self::META_REVISE_ON_UPDATE, true ) ) {
@@ -303,7 +310,7 @@ class A1WooBay_Product_Meta {
             esc_html_e( 'Verification needed', 'a1-marketplace-sync-with-ebay-for-woocommerce' );
             ?></strong>
 			&mdash; <?php 
-            esc_html_e( 'Product changed since last eBay sync. Click Revise Listing to verify and push.', 'a1-marketplace-sync-with-ebay-for-woocommerce' );
+            esc_html_e( 'Product changed since last eBay sync. Click Verify with eBay to verify and push.', 'a1-marketplace-sync-with-ebay-for-woocommerce' );
             ?>
 		</div>
 		<?php 
