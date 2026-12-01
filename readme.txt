@@ -6,7 +6,7 @@ Tested up to: 7.0
 Requires PHP: 8.2
 WC requires at least: 9.5
 WC tested up to: 10.9
-Stable tag: 1.3.7
+Stable tag: 1.3.9
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -52,6 +52,12 @@ The plugin uses three scheduled tasks. If your host runs only an approved list, 
 To check, set one variation's stock to 0 on a live listing and save, wait a minute or two, then look at the listing on eBay. The server must also be allowed to reach api.ebay.com.
 
 == Changelog ==
+
+= 1.3.9 =
+* Fix: Restocking a variation that had sold out could stay at 0 on the eBay listing until you clicked Verify with eBay. The automatic update now sends the variation's offer to eBay as well as its stock, the same as Verify does. If eBay rejects that part, the "Verification needed" notice stays so you can see it did not fully go through.
+
+= 1.3.8 =
+* Fix: The "Verification needed" notice still came back after an automatic variation stock update when the change was made with "Save changes" in the Variations panel. WooCommerce saves the product and every row of the panel, including rows you did not touch, and each of those saves put the notice back. Only changes that reach the eBay listing (price, options, SKU, description, weight, size, photo, enabled or not) raise it now, and the notice clears when the stock update reaches eBay.
 
 = 1.3.7 =
 * Fix: The 1.3.6 fix for the "Verification needed" notice did not work when stock was changed with "Save changes" in the Variations panel, or when a sale sold out a choice. WooCommerce re-saves the product right afterwards, which put the notice back. The notice now clears once the stock change reaches eBay in those cases too.

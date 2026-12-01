@@ -70,8 +70,15 @@ class A1WooBay_Variations {
 	/** Variation ids saved this request with a change other than stock. */
 	private static $other_edits = array();
 
+	/** Variation ids saved this request with nothing changed (e.g. the untouched rows of a Save changes). */
+	private static $unchanged_saves = array();
+
+	/** True while WooCommerce handles the Variations panel's "Save changes" request. */
+	private static $variations_ajax = false;
+
 	public static function init(): void {
 		add_action( 'woocommerce_before_product_object_save', array( __CLASS__, 'note_stock_only_save' ) );
+		add_action( 'wp_ajax_woocommerce_save_variations', array( __CLASS__, 'begin_variations_ajax' ), 1 );
 		add_action( 'woocommerce_variable_product_sync_data', array( __CLASS__, 'note_parent_sync' ) );
 		add_action( 'woocommerce_after_product_object_save', array( __CLASS__, 'forget_parent_sync' ) );
 		add_action( 'woocommerce_variation_set_stock', array( __CLASS__, 'on_variation_stock' ) );
@@ -594,17 +601,56 @@ class A1WooBay_Variations {
 		if ( ! $product || ! $product->get_id() || ! $product->is_type( 'variation' ) ) {
 			return;
 		}
-		$changed = array_keys( $product->get_changes() );
-		if ( $changed && array_diff( $changed, array( 'stock_quantity', 'stock_status', 'manage_stock' ) ) ) {
-			self::$other_edits[ $product->get_id() ] = true;
-			return;
+		// Which real changes does this save make? The Variations panel posts every
+		// row on "Save changes", including values WooCommerce treats as changed only
+		// because of formatting (menu order, shipping class, an empty image id), so
+		// only the values that feed the eBay listing count, and only if they differ.
+		$id      = $product->get_id();
+		$old     = $product->get_data();
+		$stock   = false;
+		$listing = false;
+		foreach ( $product->get_changes() as $key => $new ) {
+			if ( ! array_key_exists( $key, $old ) || self::prop_str( $old[ $key ] ) === self::prop_str( $new ) ) {
+				continue;
+			}
+			if ( in_array( $key, array( 'stock_quantity', 'stock_status', 'manage_stock' ), true ) ) {
+				$stock = true;
+			} elseif ( in_array( $key, self::LISTING_PROPS, true ) ) {
+				$listing = true;
+			}
 		}
-		if ( ! $changed ) {
-			return;
+
+		if ( $listing ) {
+			self::$other_edits[ $id ] = true;
+		} elseif ( ! $stock ) {
+			// Nothing that matters changed: an untouched row of "Save changes".
+			self::$unchanged_saves[ $id ] = true;
+		} elseif ( self::stock_push_applies( $product ) ) {
+			self::$auto_pushed[ $id ] = true;
 		}
-		if ( self::stock_push_applies( $product ) ) {
-			self::$auto_pushed[ $product->get_id() ] = true;
+	}
+
+	/** Variation properties that end up on the eBay listing (other than stock). */
+	const LISTING_PROPS = array(
+		'regular_price', 'sale_price', 'price', 'date_on_sale_from', 'date_on_sale_to',
+		'attributes', 'sku', 'global_unique_id', 'description', 'weight', 'length',
+		'width', 'height', 'image_id', 'status', 'name',
+	);
+
+	/** A comparable string for a property value ('' and 0 and null are the same "empty"). */
+	private static function prop_str( $value ): string {
+		if ( $value instanceof WC_DateTime ) {
+			return (string) $value->getTimestamp();
 		}
+		if ( is_array( $value ) ) {
+			ksort( $value );
+			return (string) wp_json_encode( $value );
+		}
+		if ( is_bool( $value ) ) {
+			return $value ? '1' : '0';
+		}
+		$value = null === $value ? '' : trim( (string) $value );
+		return ( is_numeric( $value ) && 0.0 === (float) $value ) ? '' : $value;
 	}
 
 	/**
@@ -618,6 +664,11 @@ class A1WooBay_Variations {
 		if ( $product && $product->get_id() ) {
 			self::$sync_parents[ $product->get_id() ] = true;
 		}
+	}
+
+	/** wp_ajax_woocommerce_save_variations (priority 1): the Variations panel's "Save changes" is starting. */
+	public static function begin_variations_ajax(): void {
+		self::$variations_ajax = true;
 	}
 
 	/** woocommerce_after_product_object_save: the sync save (if any) is over. */
@@ -634,6 +685,12 @@ class A1WooBay_Variations {
 	 * parent save, or a sync with nothing queued, still raises the notice.
 	 */
 	public static function skip_parent_sync_flag( int $parent_id ): bool {
+		// "Save changes" in the Variations panel re-saves the parent (default
+		// attributes) before it saves the variations, then again to sync. Neither
+		// is an edit of the parent; the variation saves decide what to flag.
+		if ( self::$variations_ajax ) {
+			return true;
+		}
 		if ( empty( self::$sync_parents[ $parent_id ] ) ) {
 			return false;
 		}
@@ -712,8 +769,15 @@ class A1WooBay_Variations {
 				if ( ! is_wp_error( $res ) ) {
 					$pushed = (int) ( $variant['inventory_item']['availability']['shipToLocationAvailability']['quantity'] ?? 0 );
 					self::set_ebay_zero( (int) $variation_id, $pushed <= 0 );
+
+					// The offer carries its own availableQuantity, and Verify sends it
+					// too. Sending only the inventory item took a sell-out through, but
+					// a restock from zero stayed at 0 on the live listing until a
+					// Verify, so send the variation's offer as well.
+					$offer_res = $api->create_or_update_offer( $variant['sku'], $variant['offer'] );
+
 					// The last stock-only change is on eBay: nothing left to verify.
-					if ( $was_pending && ! self::pending_ids( $parent_id ) ) {
+					if ( ! is_wp_error( $offer_res ) && $was_pending && ! self::pending_ids( $parent_id ) ) {
 						A1WooBay_Product_Meta::clear_needs_revision( $parent_id );
 					}
 				}
@@ -732,7 +796,11 @@ class A1WooBay_Variations {
 		// that bypasses save(), such as a sale, with nothing else edited.
 		$auto = ! empty( self::$auto_pushed[ $variation_id ] )
 			|| ( ! empty( self::$stock_events[ $variation_id ] ) && empty( self::$other_edits[ $variation_id ] ) );
-		unset( self::$auto_pushed[ $variation_id ], self::$stock_events[ $variation_id ], self::$other_edits[ $variation_id ] );
+		$unchanged = ! empty( self::$unchanged_saves[ $variation_id ] ) && empty( self::$stock_events[ $variation_id ] );
+		unset( self::$auto_pushed[ $variation_id ], self::$stock_events[ $variation_id ], self::$other_edits[ $variation_id ], self::$unchanged_saves[ $variation_id ] );
+		if ( $unchanged ) {
+			return;
+		}
 
 		$parent_id = wp_get_post_parent_id( $variation_id );
 		if ( ! $parent_id || A1WooBay_Product_Meta::STATUS_ACTIVE !== A1WooBay_Product_Meta::get_status( $parent_id ) ) {
