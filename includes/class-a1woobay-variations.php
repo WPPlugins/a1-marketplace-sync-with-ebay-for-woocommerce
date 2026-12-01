@@ -47,10 +47,22 @@ class A1WooBay_Variations {
 	 */
 	const META_EBAY_ZERO = '_a1wb_ebay_qty_zero';
 
+	/**
+	 * Parent product meta: ids of variations whose stock change is the ONLY reason
+	 * the "Verification needed" notice is showing. The background stock push sends
+	 * those changes to eBay itself, so the notice is cleared once the last of them
+	 * lands. Any other edit (or a failed push) leaves the notice up.
+	 */
+	const META_STOCK_PENDING = '_a1wb_stock_pending';
+
 	/** True while we are writing stock pulled FROM eBay, to avoid pushing it back. */
 	private static $syncing = false;
 
+	/** Variation ids whose save in progress is a stock-only change the background push will send. */
+	private static $auto_pushed = array();
+
 	public static function init(): void {
+		add_action( 'woocommerce_before_product_object_save', array( __CLASS__, 'note_stock_only_save' ) );
 		add_action( 'woocommerce_variation_set_stock', array( __CLASS__, 'on_variation_stock' ) );
 		add_action( 'woocommerce_update_product_variation', array( __CLASS__, 'on_variation_updated' ) );
 		add_action( self::CRON_STOCK, array( __CLASS__, 'process_variant_stock' ) );
@@ -525,20 +537,7 @@ class A1WooBay_Variations {
 	 * on the eBay API.
 	 */
 	public static function on_variation_stock( $variation ): void {
-		if ( self::$syncing || ! $variation ) {
-			return;
-		}
-		$qty        = $variation->get_stock_quantity();
-		$zero       = ( null !== $qty && (int) $qty <= 0 ) || 'outofstock' === $variation->get_stock_status();
-		$ebay_zero  = '1' === (string) get_post_meta( $variation->get_id(), self::META_EBAY_ZERO, true );
-		if ( ! $zero && ! $ebay_zero ) {
-			return;
-		}
-
-		$parent_id = $variation->get_parent_id();
-		if ( ! $parent_id
-			|| A1WooBay_Product_Meta::STATUS_ACTIVE !== A1WooBay_Product_Meta::get_status( $parent_id )
-			|| '' === self::get_group_key( $parent_id ) ) {
+		if ( ! self::stock_push_applies( $variation ) ) {
 			return;
 		}
 
@@ -546,6 +545,58 @@ class A1WooBay_Variations {
 		if ( ! wp_next_scheduled( self::CRON_STOCK, $args ) ) {
 			wp_schedule_single_event( time() + 10, self::CRON_STOCK, $args );
 		}
+	}
+
+	/**
+	 * Whether a stock change on this variation is sent to eBay by the background
+	 * push: its listing is live and the variation is at zero, or eBay is believed
+	 * to show it at zero (a restock).
+	 */
+	private static function stock_push_applies( $variation ): bool {
+		if ( self::$syncing || ! $variation ) {
+			return false;
+		}
+		$qty       = $variation->get_stock_quantity();
+		$zero      = ( null !== $qty && (int) $qty <= 0 ) || 'outofstock' === $variation->get_stock_status();
+		$ebay_zero = '1' === (string) get_post_meta( $variation->get_id(), self::META_EBAY_ZERO, true );
+		if ( ! $zero && ! $ebay_zero ) {
+			return false;
+		}
+
+		$parent_id = $variation->get_parent_id();
+		return $parent_id
+			&& A1WooBay_Product_Meta::STATUS_ACTIVE === A1WooBay_Product_Meta::get_status( $parent_id )
+			&& '' !== self::get_group_key( $parent_id );
+	}
+
+	/**
+	 * woocommerce_before_product_object_save: spot a variation save that changes
+	 * nothing but stock AND that the background push will send, so
+	 * on_variation_updated() can clear the "Verification needed" notice again
+	 * once the push succeeds.
+	 */
+	public static function note_stock_only_save( $product ): void {
+		if ( ! $product || ! $product->get_id() || ! $product->is_type( 'variation' ) ) {
+			return;
+		}
+		$changed = array_keys( $product->get_changes() );
+		if ( ! $changed || array_diff( $changed, array( 'stock_quantity', 'stock_status', 'manage_stock' ) ) ) {
+			return;
+		}
+		if ( self::stock_push_applies( $product ) ) {
+			self::$auto_pushed[ $product->get_id() ] = true;
+		}
+	}
+
+	/** @return int[] Variation ids with an unsent stock-only change (see META_STOCK_PENDING). */
+	private static function pending_ids( int $parent_id ): array {
+		$ids = get_post_meta( $parent_id, self::META_STOCK_PENDING, true );
+		return is_array( $ids ) ? array_map( 'intval', $ids ) : array();
+	}
+
+	/** Forget pending stock-only changes: the notice now has some other reason to show, or was cleared. */
+	public static function clear_stock_pending( int $parent_id ): void {
+		delete_post_meta( $parent_id, self::META_STOCK_PENDING );
 	}
 
 	/** Cron callback for on_variation_stock(). */
@@ -559,6 +610,19 @@ class A1WooBay_Variations {
 		if ( ! $parent
 			|| A1WooBay_Product_Meta::STATUS_ACTIVE !== A1WooBay_Product_Meta::get_status( $parent_id ) ) {
 			return;
+		}
+
+		// This variation's change is being handled now; if the push fails the
+		// notice simply stays up (it is only cleared on success, below).
+		$pending     = self::pending_ids( $parent_id );
+		$was_pending = in_array( (int) $variation_id, $pending, true );
+		if ( $was_pending ) {
+			$pending = array_values( array_diff( $pending, array( (int) $variation_id ) ) );
+			if ( $pending ) {
+				update_post_meta( $parent_id, self::META_STOCK_PENDING, $pending );
+			} else {
+				self::clear_stock_pending( $parent_id );
+			}
 		}
 
 		$ctx = self::saved_context( $parent_id );
@@ -583,6 +647,10 @@ class A1WooBay_Variations {
 				if ( ! is_wp_error( $res ) ) {
 					$pushed = (int) ( $variant['inventory_item']['availability']['shipToLocationAvailability']['quantity'] ?? 0 );
 					self::set_ebay_zero( (int) $variation_id, $pushed <= 0 );
+					// The last stock-only change is on eBay: nothing left to verify.
+					if ( $was_pending && ! self::pending_ids( $parent_id ) ) {
+						A1WooBay_Product_Meta::clear_needs_revision( $parent_id );
+					}
 				}
 				return;
 			}
@@ -594,10 +662,32 @@ class A1WooBay_Variations {
 		if ( self::$syncing ) {
 			return;
 		}
-		$parent_id = wp_get_post_parent_id( (int) $variation_id );
-		if ( $parent_id && A1WooBay_Product_Meta::STATUS_ACTIVE === A1WooBay_Product_Meta::get_status( $parent_id ) ) {
-			A1WooBay_Product_Meta::flag_needs_revision( $parent_id );
+		$variation_id = (int) $variation_id;
+		$auto         = ! empty( self::$auto_pushed[ $variation_id ] );
+		unset( self::$auto_pushed[ $variation_id ] );
+
+		$parent_id = wp_get_post_parent_id( $variation_id );
+		if ( ! $parent_id || A1WooBay_Product_Meta::STATUS_ACTIVE !== A1WooBay_Product_Meta::get_status( $parent_id ) ) {
+			return;
 		}
+
+		if ( $auto ) {
+			// Stock-only change that the background push sends. Keep the notice up
+			// until it lands, but remember it is the only reason for it - unless
+			// the notice is already showing for some other edit.
+			$pending = self::pending_ids( $parent_id );
+			if ( ! A1WooBay_Product_Meta::needs_revision( $parent_id ) ) {
+				A1WooBay_Product_Meta::flag_needs_revision( $parent_id );
+				$pending = array();
+			} elseif ( ! $pending ) {
+				return;
+			}
+			$pending[] = $variation_id;
+			update_post_meta( $parent_id, self::META_STOCK_PENDING, array_values( array_unique( $pending ) ) );
+			return;
+		}
+
+		A1WooBay_Product_Meta::flag_needs_revision( $parent_id );
 	}
 
 	/**

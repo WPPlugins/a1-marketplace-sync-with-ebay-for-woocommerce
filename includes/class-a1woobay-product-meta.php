@@ -1098,10 +1098,13 @@ class A1WooBay_Product_Meta {
     // --- Needs-revision flag ---
     public static function flag_needs_revision( $product_id ) {
         update_post_meta( (int) $product_id, self::META_NEEDS_REVISION, '1' );
+        // A real edit: the notice no longer hinges on automatic stock pushes alone.
+        A1WooBay_Variations::clear_stock_pending( (int) $product_id );
     }
 
     public static function clear_needs_revision( $product_id ) {
         delete_post_meta( (int) $product_id, self::META_NEEDS_REVISION );
+        A1WooBay_Variations::clear_stock_pending( (int) $product_id );
     }
 
     public static function needs_revision( $product_id ) {

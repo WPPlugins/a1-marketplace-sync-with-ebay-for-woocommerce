@@ -6,7 +6,7 @@ Tested up to: 7.0
 Requires PHP: 8.2
 WC requires at least: 9.5
 WC tested up to: 10.9
-Stable tag: 1.3.5
+Stable tag: 1.3.6
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,7 +31,31 @@ This plugin also uses the [Freemius](https://freemius.com) SDK for license manag
 
 Full setup walkthrough with screenshots: [a1plugins.com/a1-ebay-integration-for-woocommerce-docs](https://a1plugins.com/a1-ebay-integration-for-woocommerce-docs)
 
+== Frequently Asked Questions ==
+
+= Does the plugin support variable products? =
+
+Yes, on both the Free and Pro plans. A variable product is published as one eBay listing with its variations, and each variation keeps its own price and stock. Sending product photos to eBay is part of the Pro plan.
+
+= A variation's stock change did not reach eBay. Why? =
+
+When a variation of a published listing sells out, or is restocked after selling out, the plugin sends the new quantity to eBay from a background job that runs shortly after you save. That job is a WordPress scheduled task, so it only works when scheduled tasks (WP-Cron) are running on your site.
+
+Some hosts turn WP-Cron off and run their own timer instead, and some run only an approved list of scheduled tasks. If scheduled tasks do not run, the change stays in WooCommerce until you click Revise Listing or Verify with eBay on the product.
+
+The plugin uses three scheduled tasks. If your host runs only an approved list, add all three:
+
+* `a1woobay_pull_sync` - inventory sync from eBay
+* `a1woobay_order_import` - eBay order import (Pro)
+* `a1woobay_variant_stock` - sends a variation's new stock to eBay
+
+To check, set one variation's stock to 0 on a live listing and save, wait a minute or two, then look at the listing on eBay. The server must also be allowed to reach api.ebay.com.
+
 == Changelog ==
+
+= 1.3.6 =
+* Fix: After a variation's stock change (a choice selling out, or being restocked) was sent to eBay automatically, the "Verification needed" notice stayed on the product. It now clears once the change has reached eBay. It still shows for other edits, such as a price change, and when the automatic update fails.
+* Docs: Added FAQ entries on variable products and on the WordPress scheduled tasks (WP-Cron) that automatic variation stock updates depend on.
 
 = 1.3.5 =
 * Fix: Listings could not be published or re-listed under a calculated-shipping policy. eBay rejected them with 'invalid shipping package details' because the plugin sent only the product weight. The product's length, width and height (Product data, Shipping tab) are now sent to eBay as well. Set all three, plus the weight, on products that use calculated shipping.
